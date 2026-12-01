@@ -58,12 +58,6 @@ dotnet publish -c Release -r win-x64 --self-contained true -p:Platform=x64
 
 El instalador se arma con [Inno Setup](https://jrsoftware.org/isinfo.php) a partir de esa carpeta.
 
-## Publicar una nueva versión
-
-1. Sube `<Version>` en el `.csproj` y `AppVersion` en el script de Inno Setup.
-2. Publica, compila el instalador y deja el archivo con un nombre que termine en `Setup.exe`.
-3. Crea un Release en GitHub con la etiqueta de la versión (por ejemplo `v1.4.2`) y sube el instalador.
-
 Las instalaciones existentes detectarán la versión nueva al abrirse.
 
 ## Notas
