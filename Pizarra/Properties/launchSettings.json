@@ -1,0 +1,10 @@
+{
+  "profiles": {
+    "Pizarra (Package)": {
+      "commandName": "MsixPackage"
+    },
+    "Pizarra (Unpackaged)": {
+      "commandName": "Project"
+    }
+  }
+}
