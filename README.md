@@ -28,7 +28,7 @@ No necesitas instalar nada más: la app incluye todo lo que usa.
 | Acción | Cómo |
 |---|---|
 | Dibujar | Lápiz, o mouse |
-| Cambiar herramienta | Barra superior: Lápiz, Resaltador, Borrador, Mover |
+| Cambiar herramienta | Barra superior: Lápiz, Destacador, Borrador, Mover |
 | Desplazar el lienzo | Rueda del mouse, herramienta **Mover**, clic derecho + arrastrar, o botón lateral del lápiz + arrastrar |
 | Zoom | `Ctrl` + rueda |
 | Deshacer / rehacer | `Ctrl+Z` / `Ctrl+Y` |
