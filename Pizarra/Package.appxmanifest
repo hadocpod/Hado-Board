@@ -15,7 +15,7 @@
   <mp:PhoneIdentity PhoneProductId="ddb5bbf5-8211-4d12-a96e-6780132ed234" PhonePublisherId="00000000-0000-0000-0000-000000000000"/>
 
   <Properties>
-    <DisplayName>Pizarra</DisplayName>
+    <DisplayName>Hado Board</DisplayName>
     <PublisherDisplayName>javie</PublisherDisplayName>
     <Logo>Assets\StoreLogo.png</Logo>
   </Properties>
@@ -34,7 +34,7 @@
       Executable="$targetnametoken$.exe"
       EntryPoint="$targetentrypoint$">
       <uap:VisualElements
-        DisplayName="Pizarra"
+        DisplayName="Hado Board"
         Description="Pizarra"
         BackgroundColor="transparent"
         Square150x150Logo="Assets\Square150x150Logo.png"

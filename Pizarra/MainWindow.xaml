@@ -5,7 +5,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:muxc="using:Microsoft.UI.Xaml.Controls"
     xmlns:canvas="using:Microsoft.Graphics.Canvas.UI.Xaml"
-    Title="Hado Board">
+    Title="Board">
 
         <Window.SystemBackdrop>
             <DesktopAcrylicBackdrop/>
@@ -27,24 +27,56 @@
         </Grid.KeyboardAccelerators>
 
         <!-- Barra de herramientas -->
-        <Border Grid.Row="0" Margin="0,32,0,0" Background="{ThemeResource LayerFillColorDefaultBrush}" Padding="8,6">
+        <Border Grid.Row="0" Margin="0,32,0,0" Background="Transparent" Padding="8,6">
             <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled"
                           HorizontalScrollMode="Auto" VerticalScrollMode="Disabled">
-                <StackPanel Orientation="Horizontal" Spacing="6">
+                <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center">
 
-                    <ToggleButton x:Name="TbPen" Tag="Pen" Content="Lápiz" IsChecked="True" Click="Tool_Click"/>
-                    <ToggleButton x:Name="TbMarker" Tag="Highlighter" Content="Destacador" Click="Tool_Click"/>
-                    <ToggleButton x:Name="TbEraser" Tag="Eraser" Content="Borrador" Click="Tool_Click"/>
-                    <ToggleButton x:Name="TbPan" Tag="Pan" Content="Mover" Click="Tool_Click"/>
+                    <ToggleButton x:Name="TbPen" Tag="Pen" ToolTipService.ToolTip="Lápiz" IsChecked="True" Click="Tool_Click" Background="Transparent" BorderBrush="Transparent">
+                        <Grid Width="20" Height="20">
+                            <FontIcon Glyph="&#xE76D;"/>
+                            <FontIcon x:Name="PenChevron" Glyph="&#xE70D;" VerticalAlignment="Bottom" Margin="0,0,0,-8" FontSize="12" Visibility="Collapsed"/>
+                        </Grid>
+                        <FlyoutBase.AttachedFlyout>
+                            <Flyout x:Name="SizeFlyout" Placement="Bottom"
+                Opened="SizeFlyout_Opened" Closed="SizeFlyout_Closed">
+                                <StackPanel Spacing="12">
+                                    <StackPanel Orientation="Horizontal" Spacing="10">
+                                        <TextBlock Text="Grosor" VerticalAlignment="Center"/>
+                                        <Slider x:Name="SizeSlider" Width="180"
+                Minimum="1" Maximum="40" Value="6"
+                ValueChanged="SizeSlider_ValueChanged"/>
+                                    </StackPanel>
+
+                                    <Border x:Name="SizePreviewBox" Width="280" Height="70" CornerRadius="6"
+            BorderThickness="1" BorderBrush="#55808080">
+                                        <Canvas>
+                                            <Path x:Name="SizePreviewPath"
+                  Data="M 28,35 C 80,12 120,58 170,35 S 236,24 252,35"
+                  StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                  StrokeLineJoin="Round"/>
+                                        </Canvas>
+                                    </Border>
+                                </StackPanel>
+                            </Flyout>
+                        </FlyoutBase.AttachedFlyout>
+                    </ToggleButton>
+                    
+                    <ToggleButton x:Name="TbMarker" Tag="Highlighter" ToolTipService.ToolTip="Destacador" Click="Tool_Click" Background="Transparent" BorderBrush="Transparent">
+                        <FontIcon Glyph="&#xE193;"/>
+                    </ToggleButton>
+                    <ToggleButton x:Name="TbEraser" Tag="Eraser" ToolTipService.ToolTip="Borrador" Click="Tool_Click" Background="Transparent" BorderBrush="Transparent">
+                        <FontIcon Glyph="&#xE75C;"/>
+                    </ToggleButton>
+                    <ToggleButton x:Name="TbPan" Tag="Pan" ToolTipService.ToolTip="Mover" Click="Tool_Click" Background="Transparent" BorderBrush="Transparent">
+                        <SymbolIcon Symbol="TouchPointer"/>
+                    </ToggleButton>
 
                     <Rectangle Width="1" Height="24" Fill="{ThemeResource DividerStrokeColorDefaultBrush}" Margin="4,0"/>
 
                     <StackPanel x:Name="PenColors" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center"/>
                     <Border x:Name="ColorPreview" Width="28" Height="28" CornerRadius="4" Margin="6,0,0,0"
                             BorderThickness="1" BorderBrush="Gray"/>
-                    <TextBlock Text="Grosor" VerticalAlignment="Center" Margin="8,0,0,0"/>
-                    <Slider x:Name="SizeSlider" Minimum="1" Maximum="24" Value="6" Width="110"
-                            VerticalAlignment="Center" ValueChanged="SizeSlider_ValueChanged"/>
 
                     <Rectangle Width="1" Height="24" Fill="{ThemeResource DividerStrokeColorDefaultBrush}" Margin="4,0"/>
 
@@ -59,10 +91,18 @@
 
                     <Rectangle Width="1" Height="24" Fill="{ThemeResource DividerStrokeColorDefaultBrush}" Margin="4,0"/>
 
-                    <Button Content="Deshacer" Click="Undo_Click"/>
-                    <Button Content="Rehacer" Click="Redo_Click"/>
-                    <Button Content="Copiar PNG" Click="CopyPng_Click"/>
-                    <Button Content="Limpiar" Click="Clear_Click"/>
+                    <Button ToolTipService.ToolTip="Deshacer" Click="Undo_Click" Background="Transparent" BorderBrush="Transparent">
+                        <SymbolIcon Symbol="Undo"/>
+                    </Button>
+                    <Button ToolTipService.ToolTip="Rehacer" Click="Redo_Click" Background="Transparent" BorderBrush="Transparent">
+                        <SymbolIcon Symbol="Redo"/>
+                    </Button>
+                    <Button Click="CopyPng_Click" ToolTipService.ToolTip="Copiar como PNG (Ctrl+C)" Background="Transparent" BorderBrush="Transparent">
+                        <SymbolIcon Symbol="Copy"/>
+                    </Button>
+                    <Button ToolTipService.ToolTip="Limpiar" Click="Clear_Click" Background="Transparent" BorderBrush="Transparent">
+                        <SymbolIcon Symbol="Delete"/>
+                    </Button>
                 </StackPanel>
             </ScrollViewer>
         </Border>
@@ -76,16 +116,30 @@
                           HorizontalScrollMode="Auto" VerticalScrollMode="Auto"
                           HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto"
                           ViewChanged="Scroller_ViewChanged">
-                <muxc:InkCanvas x:Name="Ink" Width="8000" Height="8000"/>
+                <Grid Width="8000" Height="8000">
+                    <muxc:InkCanvas x:Name="Ink"/>
+                </Grid>
             </ScrollViewer>
+            <Canvas x:Name="CursorLayer" IsHitTestVisible="False">
+                <Border x:Name="CursorDot" Visibility="Collapsed"
+            BorderBrush="#AA808080" BorderThickness="1" Background="#22808080"/>
+            </Canvas>
         </Grid>
 
         <Border Grid.Row="2" Background="{ThemeResource LayerFillColorDefaultBrush}" Padding="8,3">
-            <TextBlock x:Name="Status" FontSize="12"
-                       Text="Ctrl+rueda: zoom · Rueda: desplazar · Herramienta Mover: arrastrar el lienzo"/>
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+
+                <TextBlock x:Name="Status" Grid.Column="0" FontSize="12"
+                   Text="Ctrl+rueda: zoom · Rueda: desplazar · Herramienta Mover: arrastrar el lienzo"/>
+                <TextBlock x:Name="VersionText" Grid.Column="1" FontSize="12" Opacity="0.6"/>
+            </Grid>
         </Border>
         <Grid x:Name="TitleBarArea" Grid.Row="0" Height="32" VerticalAlignment="Top" Background="Transparent">
-            <TextBlock Text="Hado Board" VerticalAlignment="Center" Margin="12,0,0,0" FontSize="12"/>
+            <TextBlock Text="Board" VerticalAlignment="Center" Margin="12,0,0,0" FontSize="12"/>
         </Grid>
     </Grid>
 </Window>

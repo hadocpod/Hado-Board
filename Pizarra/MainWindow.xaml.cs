@@ -1,16 +1,23 @@
-using System;
-using System.Collections.Generic;
-using System.IO;
-using System.Numerics;
-using System.Threading.Tasks;
 using Microsoft.Graphics.Canvas;
 using Microsoft.Graphics.Canvas.Geometry;
 using Microsoft.Graphics.Canvas.UI.Xaml;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Animation;
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.Net.Http;
+using System.Numerics;
+using System.Reflection;
+using System.Text;
+using System.Text.Json;
+using System.Threading.Tasks;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Foundation;
 using Windows.Storage.Streams;
@@ -48,12 +55,177 @@ namespace Pizarra
         private Windows.UI.Color markerColor = Hex("#FFEB3B");
         private double size = 6;
         private DispatcherQueueTimer panTimer;
+
         // Transición suave del color de fondo
         private Windows.UI.Color shownBg = Hex("#FFFFFF");   // color que se muestra ahora
         private Windows.UI.Color fadeFrom;
         private DateTime fadeStart;
         private bool fading;
         private const double FadeMs = 250;
+
+        private IntPtr hwnd;
+        private bool dialogOpen;
+
+        // ───────────── Cursor de lápiz de Windows ─────────────
+        // Mientras el puntero está sobre la pizarra (Lápiz/Resaltador) se reemplaza el cursor flecha del
+        // sistema por "aero_pen.cur"; al salir (o al cerrar) se restauran los cursores del usuario.
+        [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+        private static extern IntPtr LoadCursorFromFile(string fileName);
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern bool SetSystemCursor(IntPtr hcur, uint id);
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern bool SystemParametersInfo(uint action, uint param, IntPtr pvParam, uint winIni);
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern bool ScreenToClient(IntPtr hWnd, ref POINT p);
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern IntPtr WindowFromPoint(POINT p);
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern IntPtr GetAncestor(IntPtr hWnd, uint flags);
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern IntPtr GetForegroundWindow();
+
+        private const uint OCR_NORMAL = 32512;
+        private const uint SPI_SETCURSORS = 0x0057;
+        private string penCursorPath;
+        private bool penCursorOn;
+        private DispatcherQueueTimer cursorTimer;
+
+        // ───────────── Vista previa del grosor (con transición suave) ─────────────
+        private const double PreviewMs = 150;
+        private readonly SolidColorBrush previewStroke = new SolidColorBrush();
+        private readonly SolidColorBrush previewBg = new SolidColorBrush();
+        private bool previewInit, previewAnimating;
+        private double shownThick, fromThick;
+        private Windows.UI.Color shownPenC, fromPenC, shownBgC, fromBgC;
+        private DateTime previewStart;
+
+        private void UpdateSizePreview()
+        {
+            if (SizePreviewPath == null) return;
+
+            if (!previewInit)   // primera vez: se fija directo, sin animar
+            {
+                previewInit = true;
+                SizePreviewPath.Stroke = previewStroke;
+                SizePreviewBox.Background = previewBg;
+                shownThick = size; shownPenC = penColor; shownBgC = bgColor;
+                ApplyPreview();
+                return;
+            }
+
+            // Cada cambio parte desde lo que se está mostrando ahora hacia el nuevo valor
+            fromThick = shownThick; fromPenC = shownPenC; fromBgC = shownBgC;
+            previewStart = DateTime.UtcNow;
+            if (previewAnimating) return;
+            previewAnimating = true;
+            CompositionTarget.Rendering += PreviewTick;
+        }
+
+        private void PreviewTick(object sender, object e)
+        {
+            double t = Math.Min(1.0, (DateTime.UtcNow - previewStart).TotalMilliseconds / PreviewMs);
+            t = 1 - Math.Pow(1 - t, 3);   // se frena al final (ease-out)
+
+            shownThick = fromThick + (size - fromThick) * t;
+            shownPenC = Lerp(fromPenC, penColor, t);
+            shownBgC = Lerp(fromBgC, bgColor, t);
+            ApplyPreview();
+
+            if (t >= 1.0)
+            {
+                CompositionTarget.Rendering -= PreviewTick;
+                previewAnimating = false;
+            }
+        }
+
+        private void ApplyPreview()
+        {
+            previewStroke.Color = shownPenC;
+            previewBg.Color = shownBgC;
+            SizePreviewPath.StrokeThickness = shownThick;
+        }
+        private void InstallPenCursor()
+        {
+            try
+            {
+                hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
+                penCursorPath = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Cursors", "aero_pen.cur");
+                if (!File.Exists(penCursorPath)) return;
+
+                cursorTimer = DispatcherQueue.GetForCurrentThread().CreateTimer();
+                cursorTimer.Interval = TimeSpan.FromMilliseconds(40);
+                cursorTimer.Tick += (s, a) => PenCursorTick();
+                cursorTimer.Start();
+
+                this.Closed += (s, a) => { cursorTimer.Stop(); RestoreCursors(); };
+                AppDomain.CurrentDomain.ProcessExit += (s, a) => RestoreCursors();
+            }
+            catch { /* si algo falla, queda el cursor normal */ }
+        }
+
+        private void PenCursorTick()
+        {
+            bool want;
+            try { want = PenCursorWanted(); } catch { want = false; }
+            if (want == penCursorOn) return;
+
+            if (want)
+            {
+                IntPtr c = LoadCursorFromFile(penCursorPath);   // SetSystemCursor consume el handle
+                if (c != IntPtr.Zero && SetSystemCursor(c, OCR_NORMAL)) penCursorOn = true;
+            }
+            else RestoreCursors();
+        }
+
+        private void RestoreCursors()
+        {
+            if (!penCursorOn) return;
+            SystemParametersInfo(SPI_SETCURSORS, 0, IntPtr.Zero, 0);   // recarga el esquema de cursores del usuario
+            penCursorOn = false;
+        }
+
+        /// <summary>Solo sobre la pizarra, con Lápiz o Resaltador, ventana activa y sin diálogos.</summary>
+        private bool PenCursorWanted()
+        {
+            if (!ready || dialogOpen) return false;
+            if (tool != Tool.Pen && tool != Tool.Highlighter) return false;
+            if (Root.XamlRoot == null) return false;
+            if (GetForegroundWindow() != hwnd) return false;
+
+            POINT pt;
+            if (!GetCursorPos(out pt)) return false;
+            if (GetAncestor(WindowFromPoint(pt), 2 /* GA_ROOT */) != hwnd) return false;   // otra ventana encima
+
+            ScreenToClient(hwnd, ref pt);
+            double s = Root.XamlRoot.RasterizationScale;
+            var origin = Scroller.TransformToVisual(Root).TransformPoint(new Point(0, 0));
+            double x = pt.X / s - origin.X, y = pt.Y / s - origin.Y;
+            return x >= 0 && y >= 0 && x <= Scroller.ActualWidth && y <= Scroller.ActualHeight;
+        }
+
+        private async Task<ContentDialogResult> ShowDialogAsync(ContentDialog dlg)
+        {
+            dialogOpen = true;
+            var presenter = Ink.InkPresenter;
+            presenter.IsInputEnabled = false;
+
+            await AnimateInkOpacity(0, 150);          // se desvanece
+            Ink.Visibility = Visibility.Collapsed;    // y luego se oculta del todo
+            try
+            {
+                return await dlg.ShowAsync();
+            }
+            finally
+            {
+                dialogOpen = false;
+                Ink.Opacity = 0;
+                Ink.Visibility = Visibility.Visible;
+                presenter.IsInputEnabled = tool != Tool.Pan;
+                _ = AnimateInkOpacity(1, 150);        // reaparece suavemente
+            }
+        }
+
         private static Windows.UI.Color Lerp(Windows.UI.Color a, Windows.UI.Color b, double t)
         {
             return Windows.UI.Color.FromArgb(255,
@@ -92,6 +264,7 @@ namespace Pizarra
         private bool panning;
         private Point panStart;
         private double panH, panV;
+
         // Pan con botón derecho
         [System.Runtime.InteropServices.DllImport("user32.dll")]
         private static extern bool GetCursorPos(out POINT p);
@@ -103,20 +276,87 @@ namespace Pizarra
         private POINT rpStart;
         private double rpH, rpV;
 
+        private static readonly HttpClient http = MakeHttp();
+        private static HttpClient MakeHttp()
+        {
+            var c = new HttpClient();
+            c.DefaultRequestHeaders.UserAgent.ParseAdd("Pizarra-Updater");
+            return c;
+        }
+
+        private async Task CheckForUpdateAsync()
+        {
+            try
+            {
+                const string repo = "hadocpod/Hado-Board";
+                string json = await http.GetStringAsync("https://api.github.com/repos/" + repo + "/releases/latest");
+                using (var doc = JsonDocument.Parse(json))
+                {
+                    var root = doc.RootElement;
+                    string tag = root.GetProperty("tag_name").GetString().TrimStart('v', 'V');
+                    Version latest;
+                    if (!Version.TryParse(tag, out latest)) return;
+
+                    var current = Assembly.GetExecutingAssembly().GetName().Version;
+                    if (latest <= current) return;
+
+                    string url = null;
+                    foreach (var asset in root.GetProperty("assets").EnumerateArray())
+                    {
+                        string name = asset.GetProperty("name").GetString();
+                        if (name.EndsWith("Setup.exe", StringComparison.OrdinalIgnoreCase))
+                        {
+                            url = asset.GetProperty("browser_download_url").GetString();
+                            break;
+                        }
+                    }
+                    if (url == null) return;
+
+                    var dlg = new ContentDialog
+                    {
+                        XamlRoot = Root.XamlRoot,
+                        Title = "Actualización disponible",
+                        Content = "Hay una versión nueva (" + tag + "). ¿Actualizar ahora?",
+                        PrimaryButtonText = "Actualizar",
+                        CloseButtonText = "Más tarde",
+                        DefaultButton = ContentDialogButton.Primary
+                    };
+                    if (await ShowDialogAsync(dlg) != ContentDialogResult.Primary) return;
+
+                    Status.Text = "Descargando actualización…";
+                    string path = Path.Combine(Path.GetTempPath(), "Pizarra-Setup.exe");
+                    using (var src = await http.GetStreamAsync(url))
+                    using (var dst = File.Create(path))
+                        await src.CopyToAsync(dst);
+
+                    Process.Start(new ProcessStartInfo(path, "/SILENT /CLOSEAPPLICATIONS")
+                    {
+                        UseShellExecute = true
+                    });
+                    Application.Current.Exit();
+                }
+            }
+            catch { /* sin internet o GitHub no responde: se ignora */ }
+        }
+
         public MainWindow()
         {
             this.InitializeComponent();
+            AppWindow.SetIcon(System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "board.ico"));
             ExtendsContentIntoTitleBar = true;
             SetTitleBar(TitleBarArea);
             AppWindow.TitleBar.ButtonBackgroundColor = Microsoft.UI.Colors.Transparent;
             AppWindow.TitleBar.ButtonInactiveBackgroundColor = Microsoft.UI.Colors.Transparent;
             LoadSettings();
             shownBg = bgColor;
+            AfterBackgroundChanged();
         }
 
         // ───────────── Inicio ─────────────
         private void Root_Loaded(object sender, RoutedEventArgs e)
         {
+            var v = System.Reflection.Assembly.GetExecutingAssembly().GetName().Version;
+            VersionText.Text = "v" + v.Major + "." + v.Minor + "." + v.Build;
             if (ready) return;
 
             var presenter = Ink.InkPresenter;
@@ -169,14 +409,32 @@ namespace Pizarra
             ApplyTool();
             BgCanvas.Invalidate();
             CenterView();
+            _ = CheckForUpdateAsync();
 
-            // Autoguardado
-            /*
-            var timer = DispatcherQueue.GetForCurrentThread().CreateTimer();
-            timer.Interval = TimeSpan.FromSeconds(3);
-            timer.Tick += async (s, a) => { if (dirty && !saving) await SaveBoardAsync(); };
-            timer.Start();
-            */
+            InstallPenCursor();
+        }
+
+        private Task AnimateInkOpacity(double to, double ms)
+        {
+            var tcs = new TaskCompletionSource<bool>();
+            var anim = new DoubleAnimation
+            {
+                To = to,
+                Duration = new Duration(TimeSpan.FromMilliseconds(ms))
+            };
+            Storyboard.SetTarget(anim, Ink);
+            Storyboard.SetTargetProperty(anim, "Opacity");
+
+            var sb = new Storyboard();
+            sb.Children.Add(anim);
+            sb.Completed += (s, e) =>
+            {
+                sb.Stop();
+                Ink.Opacity = to;   // deja el valor final fijo
+                tcs.TrySetResult(true);
+            };
+            sb.Begin();
+            return tcs.Task;
         }
 
         private void CenterView()
@@ -208,8 +466,27 @@ namespace Pizarra
         // ───────────── Herramientas ─────────────
         private void Tool_Click(object sender, RoutedEventArgs e)
         {
-            tool = (Tool)Enum.Parse(typeof(Tool), (string)((FrameworkElement)sender).Tag);
+            var el = (FrameworkElement)sender;
+            var clicked = (Tool)Enum.Parse(typeof(Tool), (string)el.Tag);
+            bool penWasActive = tool == Tool.Pen;
+
+            tool = clicked;
             ApplyTool();
+
+            // Solo si el lápiz ya estaba seleccionado se abre el grosor
+            if (clicked == Tool.Pen && penWasActive)
+                FlyoutBase.ShowAttachedFlyout(el);
+        }
+
+        // La tinta se dibuja por encima de la interfaz: se desactiva mientras el flyout está abierto
+        private void SizeFlyout_Opened(object sender, object e)
+        {
+            Ink.InkPresenter.IsInputEnabled = false;
+        }
+
+        private void SizeFlyout_Closed(object sender, object e)
+        {
+            if (!dialogOpen) Ink.InkPresenter.IsInputEnabled = tool != Tool.Pan;
         }
 
         private void ApplyTool()
@@ -219,13 +496,14 @@ namespace Pizarra
             TbMarker.IsChecked = tool == Tool.Highlighter;
             TbEraser.IsChecked = tool == Tool.Eraser;
             TbPan.IsChecked = tool == Tool.Pan;
+            PenChevron.Visibility = tool == Tool.Pen ? Visibility.Visible : Visibility.Collapsed;
 
             var p = Ink.InkPresenter;
             p.IsInputEnabled = !(tool == Tool.Pan);
             p.InputProcessingConfiguration.Mode =
-    tool == Tool.Eraser
-        ? Microsoft.UI.Xaml.Controls.InkInputProcessingMode.Erasing
-        : Microsoft.UI.Xaml.Controls.InkInputProcessingMode.Inking;
+                tool == Tool.Eraser
+                    ? Microsoft.UI.Xaml.Controls.InkInputProcessingMode.Erasing
+                    : Microsoft.UI.Xaml.Controls.InkInputProcessingMode.Inking;
 
             UpdateAttrs();
             UpdatePreview();
@@ -234,6 +512,7 @@ namespace Pizarra
         private void UpdateAttrs()
         {
             if (!ready) return;
+            UpdateSizePreview();
             var presenter = Ink.InkPresenter;
             var a = presenter.CopyDefaultDrawingAttributes();
             a.FitToCurve = true;   // suaviza el trazo al levantar el lápiz
@@ -260,6 +539,7 @@ namespace Pizarra
             size = e.NewValue;
             UpdateAttrs();
         }
+
         private void BeginRightPan()
         {
             if (rightPanning) return;
@@ -467,7 +747,7 @@ namespace Pizarra
                 CloseButtonText = "Cancelar",
                 DefaultButton = ContentDialogButton.Close
             };
-            if (await dlg.ShowAsync() != ContentDialogResult.Primary) return;
+            if (await ShowDialogAsync(dlg) != ContentDialogResult.Primary) return;
 
             undo.Push(new Entry { Removed = all });
             redo.Clear();
