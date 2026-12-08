@@ -37,29 +37,6 @@ No necesitas instalar nada más: la app incluye todo lo que usa.
 
 > El dibujo **no se guarda** al cerrar la aplicación. Copia o guarda el PNG antes de salir. El tipo y el color de fondo sí se recuerdan.
 
-## Compilar desde el código
-
-Necesitas:
-
-- Visual Studio 2022 con la carga de trabajo *Desarrollo de escritorio de .NET*.
-- El paquete `Microsoft.WindowsAppSDK` en su versión **experimental** (el `InkCanvas` de WinUI 3 solo existe en esa versión) y `Microsoft.Graphics.Win2D`.
-
-Pasos:
-
-1. Abre la solución en Visual Studio.
-2. Selecciona el perfil de ejecución **Unpackaged** y la plataforma **x64**.
-3. Pulsa F5.
-
-Para generar la versión distribuible:
-
-```
-dotnet publish -c Release -r win-x64 --self-contained true -p:Platform=x64
-```
-
-El instalador se arma con [Inno Setup](https://jrsoftware.org/isinfo.php) a partir de esa carpeta.
-
-Las instalaciones existentes detectarán la versión nueva al abrirse.
-
 ## Notas
 
 Proyecto personal. Usa una versión experimental del Windows App SDK, así que puede haber errores.
