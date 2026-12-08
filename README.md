@@ -1,6 +1,6 @@
 # Hado-Board
 
-Pizarra digital para Windows, pensada para dibujar con lápiz (Wacom, Surface, etc.). Un clon personal de Microsoft Whiteboard: lienzo grande y trazos suavizados.
+Pizarra digital para Windows, pensada para dibujar con lápiz (Wacom, Surface, etc.). Un clon personal de Microsoft Whiteboard.
 
 ## Características
 
